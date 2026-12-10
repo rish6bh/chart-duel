@@ -1,5 +1,5 @@
 import "server-only";
-import { db, type MatchRow } from "./db";
+import { updateMatch, type MatchRow } from "./db";
 import { btcPrice } from "./price";
 import { payOut, treasuryAddress } from "./solana";
 import { finalEquity, WINNER_SHARE } from "@/lib/game";
@@ -12,16 +12,9 @@ import { finalEquity, WINNER_SHARE } from "@/lib/game";
 export async function settleIfDue(m: MatchRow): Promise<MatchRow> {
   if (m.status !== "live" || !m.ends_at || Date.now() < Date.parse(m.ends_at)) return m;
 
-  const { data: claimed } = await db()
-    .from("matches")
-    .update({ status: "settling" })
-    .eq("id", m.id)
-    .eq("status", "live")
-    .select("*")
-    .maybeSingle();
-  if (!claimed) return m; // someone else is settling it right now
+  const match = await updateMatch(m.id, { status: "settling" }, { status: "live" });
+  if (!match) return m; // someone else is settling it right now
 
-  const match = claimed as MatchRow;
   try {
     const price = await btcPrice();
     const p1Final = finalEquity(match.p1_state, price);
@@ -46,28 +39,18 @@ export async function settleIfDue(m: MatchRow): Promise<MatchRow> {
 
     const payoutSig = await payOut(payments);
 
-    const { data } = await db()
-      .from("matches")
-      .update({
-        status: "finished",
-        final_price: price,
-        p1_final: p1Final,
-        p2_final: p2Final,
-        winner,
-        payout_sig: payoutSig,
-      })
-      .eq("id", match.id)
-      .select("*")
-      .single();
-    return data as MatchRow;
+    const done = await updateMatch(match.id, {
+      status: "finished",
+      final_price: price,
+      p1_final: p1Final,
+      p2_final: p2Final,
+      winner,
+      payout_sig: payoutSig,
+    });
+    return done ?? match;
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    const { data } = await db()
-      .from("matches")
-      .update({ status: "error", error: `Settlement failed: ${message}` })
-      .eq("id", match.id)
-      .select("*")
-      .single();
-    return data as MatchRow;
+    const failed = await updateMatch(match.id, { status: "error", error: `Settlement failed: ${message}` });
+    return failed ?? match;
   }
 }

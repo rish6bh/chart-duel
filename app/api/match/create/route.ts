@@ -1,4 +1,4 @@
-import { db, claimSignature, publicView, type MatchRow } from "@/lib/server/db";
+import { claimSignature, insertMatch, publicView } from "@/lib/server/db";
 import { isValidAddress, verifyDeposit } from "@/lib/server/solana";
 import { fail, readJson, newId, newToken, errorMessage } from "@/lib/server/http";
 import { newPlayerState, WAGER_LAMPORTS } from "@/lib/game";
@@ -15,21 +15,16 @@ export async function POST(req: Request) {
     if (!(await claimSignature(sig))) return fail("This deposit was already used");
 
     const token = newToken();
-    const { data, error } = await db()
-      .from("matches")
-      .insert({
-        id: newId(6),
-        status: "waiting",
-        wager_lamports: WAGER_LAMPORTS,
-        p1_wallet: wallet,
-        p1_token: token,
-        p1_state: newPlayerState(),
-      })
-      .select("*")
-      .single();
-    if (error) return fail(error.message, 500);
+    const match = await insertMatch({
+      id: newId(6),
+      status: "waiting",
+      wager_lamports: WAGER_LAMPORTS,
+      p1_wallet: wallet,
+      p1_token: token,
+      p1_state: newPlayerState(),
+    });
 
-    return Response.json({ match: publicView(data as MatchRow), token, seat: "p1" });
+    return Response.json({ match: publicView(match), token, seat: "p1" });
   } catch (e) {
     return fail(errorMessage(e), 500);
   }

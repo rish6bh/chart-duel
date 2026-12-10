@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { db, claimSignature, getMatch, publicView, type MatchRow } from "@/lib/server/db";
+import { claimSignature, getMatch, publicView, updateMatch } from "@/lib/server/db";
 import { isValidAddress, payOut, verifyDeposit } from "@/lib/server/solana";
 import { fail, readJson, newToken, errorMessage } from "@/lib/server/http";
 import { COUNTDOWN_MS, ROUND_MS, newPlayerState } from "@/lib/game";
@@ -21,21 +21,18 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
     const startAt = Date.now() + COUNTDOWN_MS;
     const token = newToken();
-    const { data } = await db()
-      .from("matches")
-      .update({
+    const data = await updateMatch(
+      match.id,
+      {
         status: "live",
         p2_wallet: wallet,
         p2_token: token,
         p2_state: newPlayerState(),
         start_at: new Date(startAt).toISOString(),
         ends_at: new Date(startAt + ROUND_MS).toISOString(),
-      })
-      .eq("id", match.id)
-      .eq("status", "waiting")
-      .is("p2_wallet", null)
-      .select("*")
-      .maybeSingle();
+      },
+      { status: "waiting", p2_wallet_null: true },
+    );
 
     if (!data) {
       // Someone else got the seat first (or P1 cancelled). Send this deposit back.
@@ -43,7 +40,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       return fail(`Match is no longer open. Your deposit was refunded (tx ${refundSig.slice(0, 8)}…).`, 409);
     }
 
-    return Response.json({ match: publicView(data as MatchRow), token, seat: "p2" });
+    return Response.json({ match: publicView(data), token, seat: "p2" });
   } catch (e) {
     return fail(errorMessage(e), 500);
   }

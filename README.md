@@ -13,7 +13,7 @@
 | App | Next.js (App Router) + Tailwind | One project = website + server code. Deploys free on Vercel. |
 | Price chart | `lightweight-charts` + Coinbase public websocket | Free, no API key. Binance blocks US users, so Coinbase. |
 | Escrow | **Server-held escrow wallet** (not an Anchor program) | Fastest for a beginner: no Rust, no program deploy. The server holds one Devnet wallet, checks each deposit on-chain, and pays the winner automatically. |
-| Multiplayer | Supabase (Postgres) + 1-second polling | Free tier, one SQL paste to set up. Polling is simpler and more reliable than websockets on Vercel for a 2-player game. |
+| Multiplayer | Supabase (Postgres) + 1-second polling | Free tier, one SQL paste to set up. Polling is simpler and more reliable than websockets on Vercel for a 2-player game. Tables are locked; the server reaches them only through key-protected database functions. |
 | Anti-cheat | Server decides every fill price and the final result | Players can't fake trades or prices from their browser. |
 
 **Tradeoff to know:** a server-held escrow means players trust your server (whoever has `ESCROW_SECRET_KEY` could move the pot). That's fine on Devnet. Before ever using real money you'd replace it with an on-chain Anchor program and get it audited.
@@ -39,15 +39,15 @@ Rules: size = % of your free cash used as margin; leverage multiplies it. Losses
 ### 2. Supabase database
 1. New project → any name → set a database password → Create.
 2. Left menu → **SQL Editor** → New query → paste everything in `supabase/schema.sql` → **Run**.
-3. **Project Settings → API**. Copy two things:
-   - **Project URL** → this is `SUPABASE_URL`
-   - **service_role** secret key (under "Project API keys"; on newer projects it's the **secret** key `sb_secret_…`) → this is `SUPABASE_SERVICE_ROLE_KEY`. Keep it private.
+3. Make up a long random secret and store it: run `insert into app_private.config (name, value) values ('server_key', 'YOUR-SECRET');`. That same secret is `DUEL_DB_KEY`.
+4. **Project Settings → API Keys**. Copy the **Project URL** (`SUPABASE_URL`) and the **publishable** key (`SUPABASE_PUBLISHABLE_KEY`). The publishable key is safe; the tables only open up through functions that also need `DUEL_DB_KEY`.
 
 ### 3. Deploy on Vercel
 1. Vercel → **Add New → Project** → import the `chart-duel` GitHub repo.
 2. Open **Environment Variables** and add:
    - `SUPABASE_URL`
-   - `SUPABASE_SERVICE_ROLE_KEY`
+   - `SUPABASE_PUBLISHABLE_KEY`
+   - `DUEL_DB_KEY`
    - `ESCROW_SECRET_KEY` → leave out for now, step 4 makes it
    - `TREASURY_WALLET` → your own Phantom address (receives the 5% fee)
 3. **Deploy**. You get a URL like `chart-duel-xyz.vercel.app`.

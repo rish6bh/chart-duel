@@ -4,16 +4,29 @@ import type { PlayerState } from "@/lib/game";
 
 let client: SupabaseClient | null = null;
 
-/** Server-only Supabase client. Uses the secret service role key, which never reaches the browser. */
-export function db(): SupabaseClient {
+function supabase(): SupabaseClient {
   if (client) return client;
   const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) {
-    throw new Error("Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY environment variable");
-  }
+  const key = process.env.SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !key) throw new Error("Missing SUPABASE_URL or SUPABASE_PUBLISHABLE_KEY environment variable");
   client = createClient(url, key, { auth: { persistSession: false } });
   return client;
+}
+
+/**
+ * The tables are locked. The only way in is a few database functions that
+ * require DUEL_DB_KEY, a secret that lives only in this server's settings.
+ */
+function serverKey(): string {
+  const key = process.env.DUEL_DB_KEY;
+  if (!key) throw new Error("Missing DUEL_DB_KEY environment variable");
+  return key;
+}
+
+async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase().rpc(fn, { p_key: serverKey(), ...args });
+  if (error) throw new Error(`Database error: ${error.message}`);
+  return data as T;
 }
 
 export type MatchRow = {
@@ -61,18 +74,39 @@ export function publicView(m: MatchRow) {
 
 export type PublicMatch = ReturnType<typeof publicView>;
 
-export async function getMatch(id: string): Promise<MatchRow | null> {
-  const { data, error } = await db().from("matches").select("*").eq("id", id).maybeSingle();
-  if (error) throw new Error(error.message);
-  return data as MatchRow | null;
+export function getMatch(id: string): Promise<MatchRow | null> {
+  return rpc<MatchRow | null>("duel_get", { p_id: id });
 }
 
 /** Records a deposit signature so it can never be used twice. Returns false if already used. */
-export async function claimSignature(sig: string): Promise<boolean> {
-  const { error } = await db().from("used_signatures").insert({ sig });
-  if (!error) return true;
-  if (error.code === "23505") return false; // unique violation = already used
-  throw new Error(error.message);
+export function claimSignature(sig: string): Promise<boolean> {
+  return rpc<boolean>("duel_claim_sig", { p_sig: sig });
+}
+
+export function insertMatch(row: {
+  id: string;
+  status: "waiting";
+  wager_lamports: number;
+  p1_wallet: string;
+  p1_token: string;
+  p1_state: PlayerState;
+}): Promise<MatchRow> {
+  return rpc<MatchRow>("duel_insert", { p_row: row });
+}
+
+export type MatchConditions = {
+  status?: MatchRow["status"];
+  p2_wallet_null?: boolean;
+  p1_rev?: number;
+  p2_rev?: number;
+};
+
+/**
+ * Changes only the given columns, and only if the match still meets `where`.
+ * Returns the updated match, or null if the conditions no longer held.
+ */
+export function updateMatch(id: string, patch: Partial<MatchRow>, where: MatchConditions = {}): Promise<MatchRow | null> {
+  return rpc<MatchRow | null>("duel_update", { p_id: id, p_patch: patch, p_where: where });
 }
 
 export function whichPlayer(m: MatchRow, token: unknown): "p1" | "p2" | null {

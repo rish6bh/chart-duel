@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { db, getMatch, publicView, whichPlayer, type MatchRow } from "@/lib/server/db";
+import { getMatch, publicView, updateMatch, whichPlayer } from "@/lib/server/db";
 import { btcPrice } from "@/lib/server/price";
 import { fail, readJson, errorMessage } from "@/lib/server/http";
 import { applyTrade, type PlayerState, type TradeAction } from "@/lib/game";
@@ -32,20 +32,13 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     if (!result.ok) return fail(result.error);
 
     // Only save if nothing changed since we read it (stops double-taps from overwriting each other).
-    const stateCol = `${seat}_state`;
-    const revCol = `${seat}_rev`;
-    const rev = seat === "p1" ? match.p1_rev : match.p2_rev;
-    const { data } = await db()
-      .from("matches")
-      .update({ [stateCol]: result.state, [revCol]: rev + 1 })
-      .eq("id", match.id)
-      .eq(revCol, rev)
-      .eq("status", "live")
-      .select("*")
-      .maybeSingle();
+    const data =
+      seat === "p1"
+        ? await updateMatch(match.id, { p1_state: result.state, p1_rev: match.p1_rev + 1 }, { status: "live", p1_rev: match.p1_rev })
+        : await updateMatch(match.id, { p2_state: result.state, p2_rev: match.p2_rev + 1 }, { status: "live", p2_rev: match.p2_rev });
     if (!data) return fail("Trade conflicted with another one, tap again", 409);
 
-    return Response.json({ match: publicView(data as MatchRow), fillPrice: price });
+    return Response.json({ match: publicView(data), fillPrice: price });
   } catch (e) {
     return fail(errorMessage(e), 500);
   }
