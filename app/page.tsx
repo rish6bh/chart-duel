@@ -1,69 +1,96 @@
-import Image from "next/image";
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { Swords, LogIn, Loader2 } from "lucide-react";
+import WalletBar from "@/components/WalletBar";
+import { api, saveSeat } from "@/lib/client/api";
+import { sendWager } from "@/lib/client/solana";
+import { WAGER_SOL } from "@/lib/game";
 
 export default function Home() {
+  const router = useRouter();
+  const wallet = useWallet();
+  const { connection } = useConnection();
+  const [step, setStep] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+
+  const createMatch = async () => {
+    setError(null);
+    try {
+      if (!wallet.publicKey) throw new Error("Connect your wallet first");
+      setStep("Loading match settings…");
+      const cfg = await api.config();
+      const sig = await sendWager(connection, wallet, cfg.escrow, cfg.wagerLamports, setStep);
+      setStep("Server is checking your deposit…");
+      const { match, token, seat } = await api.create(wallet.publicKey.toBase58(), sig);
+      saveSeat(match.id, { token, seat });
+      router.push(`/match/${match.id}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setStep(null);
+    }
+  };
+
+  const joinByCode = () => {
+    const id = code.trim().toUpperCase();
+    if (id) router.push(`/match/${id}`);
+  };
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <main className="mx-auto flex max-w-md flex-col gap-5 px-4 py-8">
+      <header className="text-center">
+        <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-600 to-fuchsia-500">
+          <Swords size={28} />
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+        <h1 className="text-3xl font-black tracking-tight">Chart Duel</h1>
+        <p className="mt-1 text-sm text-gray-400">
+          1v1 · 3 minutes · live BTC/USD · $10,000 paper cash · winner takes 95% of the pot
+        </p>
+      </header>
+
+      <WalletBar />
+
+      <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+        <h2 className="font-bold">Create a match</h2>
+        <p className="mt-1 text-sm text-gray-400">
+          You put in {WAGER_SOL} Devnet SOL. You get an invite link to send your friend.
+        </p>
+        <button
+          onClick={createMatch}
+          disabled={!!step || !wallet.publicKey}
+          className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 py-3 text-lg font-bold disabled:opacity-40"
+        >
+          {step ? <Loader2 className="animate-spin" size={20} /> : <Swords size={20} />}
+          {step ? "Working…" : `Create match (${WAGER_SOL} SOL)`}
+        </button>
+        {!wallet.publicKey && <p className="mt-2 text-xs text-gray-500">Connect a wallet to create a match.</p>}
+        {step && <p className="mt-2 text-sm text-violet-300">{step}</p>}
+        {error && <p className="mt-2 rounded-lg bg-red-500/10 p-2 text-sm text-red-300">{error}</p>}
+      </section>
+
+      <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+        <h2 className="font-bold">Have a room code?</h2>
+        <div className="mt-3 flex gap-2">
+          <input
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && joinByCode()}
+            placeholder="e.g. K7Q2MX"
+            maxLength={6}
+            className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/40 px-3 py-2 font-mono uppercase tracking-widest outline-none focus:border-violet-500"
+          />
+          <button onClick={joinByCode} className="flex items-center gap-1 rounded-xl bg-white/10 px-4 font-semibold">
+            <LogIn size={16} /> Go
+          </button>
         </div>
-      </main>
-    </div>
+      </section>
+
+      <p className="text-center text-xs text-gray-500">
+        Devnet only — test SOL with no real value. Prototype, not audited.
+      </p>
+    </main>
   );
 }
