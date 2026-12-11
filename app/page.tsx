@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { Swords, LogIn, Loader2 } from "lucide-react";
+import Link from "next/link";
+import { Bot, Swords, LogIn, Loader2 } from "lucide-react";
 import WalletBar from "@/components/WalletBar";
 import { api, saveSeat } from "@/lib/client/api";
 import { sendWager } from "@/lib/client/solana";
@@ -50,6 +51,18 @@ export default function Home() {
           1v1 · 3 minutes · live BTC/USD · $10,000 paper cash · winner takes 95% of the pot
         </p>
       </header>
+
+      <Link
+        href="/demo"
+        className="flex items-center gap-3 rounded-2xl border border-sky-500/30 bg-sky-500/10 p-4"
+      >
+        <Bot size={28} className="shrink-0 text-sky-300" />
+        <div className="flex-1">
+          <p className="font-bold">Practice vs. bot</p>
+          <p className="text-xs text-gray-400">Play solo on the live chart. No wallet or SOL needed.</p>
+        </div>
+        <span className="rounded-lg bg-sky-600 px-3 py-1.5 text-sm font-bold">Play</span>
+      </Link>
 
       <WalletBar />
 
